@@ -1,0 +1,116 @@
+version: '3.8'
+
+services:
+  postgres:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres123
+      POSTGRES_DB: water_monitor
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - water-network
+
+  influxdb:
+    image: influxdb:2.7-alpine
+    environment:
+      DOCKER_INFLUXDB_INIT_MODE: setup
+      DOCKER_INFLUXDB_INIT_USERNAME: admin
+      DOCKER_INFLUXDB_INIT_PASSWORD: admin123
+      DOCKER_INFLUXDB_INIT_ORG: water-org
+      DOCKER_INFLUXDB_INIT_BUCKET: water-data
+      DOCKER_INFLUXDB_INIT_ADMIN_TOKEN: water-token-12345
+    ports:
+      - "8086:8086"
+    volumes:
+      - influxdb_data:/var/lib/influxdb2
+    networks:
+      - water-network
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    networks:
+      - water-network
+
+  device-service:
+    build:
+      context: ./services/device-service
+    ports:
+      - "3001:3001"
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres123
+      - DB_NAME=water_monitor
+      - REDIS_HOST=redis
+    depends_on:
+      - postgres
+      - redis
+    networks:
+      - water-network
+
+  collection-service:
+    build:
+      context: ./services/collection-service
+    ports:
+      - "3002:3002"
+    environment:
+      - INFLUXDB_URL=http://influxdb:8086
+      - INFLUXDB_TOKEN=water-token-12345
+      - INFLUXDB_ORG=water-org
+      - INFLUXDB_BUCKET=water-data
+      - REDIS_HOST=redis
+    depends_on:
+      - influxdb
+      - redis
+    networks:
+      - water-network
+
+  alert-service:
+    build:
+      context: ./services/alert-service
+    ports:
+      - "3003:3003"
+    environment:
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USER=postgres
+      - DB_PASSWORD=postgres123
+      - DB_NAME=water_monitor
+      - INFLUXDB_URL=http://influxdb:8086
+      - INFLUXDB_TOKEN=water-token-12345
+      - INFLUXDB_ORG=water-org
+      - INFLUXDB_BUCKET=water-data
+      - REDIS_HOST=redis
+    depends_on:
+      - postgres
+      - influxdb
+      - redis
+    networks:
+      - water-network
+
+  frontend:
+    build:
+      context: ./frontend
+    ports:
+      - "8080:8080"
+    depends_on:
+      - device-service
+      - collection-service
+      - alert-service
+    networks:
+      - water-network
+
+volumes:
+  postgres_data:
+  influxdb_data:
+
+networks:
+  water-network:
+    driver: bridge
